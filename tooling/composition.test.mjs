@@ -3,6 +3,7 @@ import {readFacts,decodeConfiguration,readModule} from './module-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import {createHash} from "node:crypto";
 import path from 'node:path';
 import {createRequire} from 'node:module';
@@ -133,6 +134,39 @@ test('source-only reader consumer has own content, deterministic build, scoped g
  fs.writeFileSync(path.join(dir,'source/world.rel'),ownWorld.replace('brass pear','silver apple'));
  await composeWorld(dir,{features:['reader'],replace:true});nativeBuild(dir);assert.match(fs.readFileSync(path.join(dir,'dist/places/gear.html'),'utf8'),/silver apple/);
  assert.equal(fs.readFileSync(path.join(dir,'assets/own.svg'),'utf8'),fs.readFileSync(path.join(assetRoot,'drawing.svg'),'utf8'));
+});
+test('replacement refuses a Git checkout and linked worktree without touching local work',async t=>{
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'worldwright-git-'));
+ t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+ const world=path.join(directory,'world'),linked=path.join(directory,'linked');
+ await composeWorld(world,{features:['reader'],worldSource:ownWorld});
+ function git(dir,...args){
+  const result=spawnSync('git',args,{cwd:dir,encoding:'utf8',timeout:30000});
+  assert.ifError(result.error);assert.equal(result.status,0,result.stderr);return result.stdout.trim();
+ }
+ git(world,'init','-q');
+ git(world,'add','.');
+ git(world,'-c','user.name=Worldwright Test','-c','user.email=test@example.invalid','-c','commit.gpgsign=false','commit','-qm','Local world with no remote');
+ const commit=git(world,'rev-parse','HEAD');
+ git(world,'worktree','add','-q','--detach',linked,commit);
+ assert.ok(fs.lstatSync(path.join(world,'.git')).isDirectory());
+ assert.ok(fs.lstatSync(path.join(linked,'.git')).isFile());
+ for(const dest of [world,linked]){
+  const receipt=path.join(dest,'composition-receipt.json'),original=fs.readFileSync(receipt);
+  const source=path.join(dest,'source/world.rel'),edited=ownWorld.replace('brass pear','silver apple');
+  fs.writeFileSync(source,edited);
+  fs.writeFileSync(path.join(dest,'AGENTS.md'),'Local notes not in the composition receipt');
+  const status=git(dest,'status','--porcelain');
+  const result=spawnSync(process.execPath,[path.join(root,'tooling/compose-world.mjs'),dest,'--features','reader,sources','--replace'],{cwd:root,encoding:'utf8',timeout:120000});
+  assert.ifError(result.error);assert.notEqual(result.status,0,result.stdout);
+  assert.match(result.stderr,/refuses --replace.*\.git.*new sibling directory/i);
+  assert.equal(git(dest,'rev-parse','HEAD'),commit);
+  assert.equal(git(dest,'status','--porcelain'),status);
+  assert.deepEqual(fs.readFileSync(receipt),original);
+  assert.equal(fs.readFileSync(source,'utf8'),edited);
+  assert.equal(fs.readFileSync(path.join(dest,'AGENTS.md'),'utf8'),'Local notes not in the composition receipt');
+ }
+ assert.deepEqual(fs.readdirSync(directory).sort(),['linked','world']);
 });
 test('dependency selection rejects unknown features, cycles, conflicts and output collisions before copying',async()=>{
  const parent=path.join(root,'.build/composition-qa');fs.mkdirSync(parent,{recursive:true});const registryRoot=fs.mkdtempSync(path.join(parent,'registry-'));fs.cpSync(path.join(root,'packs/core'),path.join(registryRoot,'core'),{recursive:true});

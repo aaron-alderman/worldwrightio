@@ -116,13 +116,15 @@ Do not publish or incur new charges without my explicit authorization.
 Before recomposition, save a complete known-good version, including custom assets and any local code changes. From the framework checkout, an existing composed world can add an atlas with:
 
 ```sh
-node tooling/compose-world.mjs worlds/my-world --features reader,sources,atlas --replace
-cd worlds/my-world
+node tooling/compose-world.mjs worlds/my-world-atlas-candidate --features reader,sources,atlas
+cd worlds/my-world-atlas-candidate
 node build.mjs
 node --test build.test.mjs
 ```
 
-The composer preserves receipt-owned facts and assets for surviving selected owners. Removed packs and their payloads leave the new composition. Pack code is refreshed from the selected framework checkout; local edits to its process modules or other code are not promised to survive. Review the diff and use your backup to recover or deliberately reapply custom work. An explicit profile can replace retained source, so review profile files too.
+This builds a candidate beside your existing world. If you maintain a versioned profile, use it for the candidate too. Compare the two worlds and apply only the intended changes inside the original checkout. A new composition does not inherit edits from the original directory. Keep the existing Git metadata, AGENTS.md and other local files in place, and build and test the updated checkout before committing.
+
+`--replace` refuses a destination with a `.git` directory or worktree file. For a destination without Git metadata, replacement still swaps the whole directory and can discard files outside the old composition receipt, including notes and unregistered assets. It preserves receipt-owned facts and assets for surviving selected owners, but pack code refreshes and an explicit profile can supersede retained source. Prefer the sibling-candidate workflow when you need to preserve local work.
 
 For a framework update, record the version or commit you used, review the changes and try them in a separate directory before replacing your working world. Recomposition is not a universal migration or merge system. If you have a source-control conflict, ask the agent to explain and preserve both people's work before proceeding.
 
@@ -160,6 +162,6 @@ Compare real tasks by successful outcome, quality, elapsed time and total cost, 
 
 ## If you get stuck
 
-If a source cannot be opened, supply the relevant permitted excerpt and mark the limit. If a build fails, keep the command and first useful diagnostic and ask the agent to locate the owning source. If a destination exists, choose another directory or back up and deliberately recompose it. If a tool cannot write files or run commands, continue the read-only conversation or choose a coding environment with those capabilities.
+If a source cannot be opened, supply the relevant permitted excerpt and mark the limit. If a build fails, keep the command and first useful diagnostic and ask the agent to locate the owning source. If a destination exists, compose into a new sibling directory and review the changes before applying them. If a tool cannot write files or run commands, continue the read-only conversation or choose a coding environment with those capabilities.
 
 You can do the work yourself with the free material. Paid hands-on setup and in-person training are optional help; voluntary fair contributions support the shared work. See [the operating model](operating-model.html).
