@@ -92,9 +92,16 @@ export async function planWorld(options={}){
  const plan=await evaluate('compose.plan',{catalogue,foundation,requested,profileFiles});
  Object.defineProperties(plan,{catalogue:{value:catalogue},foundation:{value:foundation},overrides:{value:profileFiles}});return plan;
 }
+function refuseGitReplacement(destination){
+ // lstat also sees a worktree pointer or a dangling link named .git.
+ try{fs.lstatSync(path.join(destination,'.git'));}
+ catch(error){if(error.code==='ENOENT')return;throw error;}
+ throw Error('Composition refuses --replace when the destination contains .git. Compose into a new sibling directory without --replace, then review and apply changes in the original checkout.');
+}
 export async function composeWorld(destination,options={}){
  const dest=path.resolve(destination);if(dest===project||dest===base||!path.basename(dest))throw Error('Invalid destination');
  if(fs.existsSync(dest)&&!options.replace)throw Error('Destination exists; pass --replace to recompose an owned world.');
+ if(options.replace)refuseGitReplacement(dest);
  let plan=await planWorld(options);
  if(fs.existsSync(dest)){
   const receiptFile=path.join(dest,'composition-receipt.json');if(!fs.existsSync(receiptFile))throw Error('Replacement requires an owned composition receipt.');
@@ -132,7 +139,7 @@ export async function composeWorld(destination,options={}){
   const artifacts=await evaluate('compose.artifacts',{eventInput:plan});for(const artifact of artifacts){const filename=safe(stage,artifact.path);fs.mkdirSync(path.dirname(filename),{recursive:true});fs.writeFileSync(filename,artifact.path.endsWith('.rel')?encodeValue(artifact.value):JSON.stringify(artifact.value,null,2)+'\n');}
   const receipt={protocol:'worldwright/composition-receipt/1',requested:plan.requested,selected:plan.selected,modules:plan.modules,sources:plan.sources,assets:plan.assets,profiles:plan.profiles,outputOwners:plan.outputOwners,skippedProfileOwners:plan.skippedProfileOwners,files:plan.files.map(({factRows,inline,source,...f})=>({...f,sourceSha256:f.sourceSha256??f.sha256,sha256:hash(fs.readFileSync(safe(stage,f.target))),source:source?path.relative(project,source).replaceAll('\\','/'):null})),packs:plan.packs};
   fs.writeFileSync(path.join(stage,'composition-receipt.json'),JSON.stringify(receipt,null,2)+'\n');fs.writeFileSync(path.join(stage,'source/composition.json'),JSON.stringify(receipt,null,2)+'\n');
-  if(fs.existsSync(dest)){const previous=dest+'.previous-'+crypto.randomBytes(4).toString('hex');await rename(dest,previous);try{await rename(stage,dest)}catch(e){await rename(previous,dest);throw e;}if(!previous.startsWith(path.dirname(dest)+path.sep))throw Error('Invalid replacement cleanup');fs.rmSync(previous,{recursive:true,force:true,maxRetries:7,retryDelay:50});}else await rename(stage,dest);
+  if(fs.existsSync(dest)){refuseGitReplacement(dest);const previous=dest+'.previous-'+crypto.randomBytes(4).toString('hex');await rename(dest,previous);try{await rename(stage,dest)}catch(e){await rename(previous,dest);throw e;}if(!previous.startsWith(path.dirname(dest)+path.sep))throw Error('Invalid replacement cleanup');fs.rmSync(previous,{recursive:true,force:true,maxRetries:7,retryDelay:50});}else await rename(stage,dest);
   return {...receipt,destination:dest};
  }catch(error){if(fs.existsSync(stage))fs.rmSync(stage,{recursive:true,force:true});throw error;}
 }
